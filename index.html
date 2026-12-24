@@ -16,7 +16,7 @@ label{font-size:15px;background:rgba(0,0,0,.55);padding:6px 14px;border-radius:2
 <canvas id="c" width="720" height="1280"></canvas>
 <video id="v" playsinline muted style="display:none"></video>
 <div id="ui">
-<label id="sl">כמה חזק צריך לצעוק <input id="hard" type="range" min="1" max="10" value="4" dir="ltr"></label>
+<label id="sl">כמה להרים את הקול <input id="hard" type="range" min="1" max="10" value="4" dir="ltr"></label>
 <label id="rl"><input id="recOn" type="checkbox" checked> להקליט את התור</label>
 <label id="chl" style="cursor:pointer">🖼️ להכניס דמות משלכם<input id="pick" type="file" accept="image/*" style="display:none"></label>
 <button id="unchar">חזרה לדמות הרגילה</button>
@@ -28,10 +28,10 @@ label{font-size:15px;background:rgba(0,0,0,.55);padding:6px 14px;border-radius:2
 const $=id=>document.getElementById(id), c=$('c'), g=c.getContext('2d'), video=$('v');
 const W=720,H=1280,GY=930,SPEED=230,X=170;
 const BOT=location.search.includes('bot');
-let state='idle',level=0,an,buf,stream,rec,chunks=[],blob,t0,time=0,dist=0,y=GY,vy=0,onG=true,best=0,endAt=0,rot=0;
+let jp=null,air=0,state='idle',level=0,an,buf,stream,rec,chunks=[],blob,t0,time=0,dist=0,y=GY,vy=0,onG=true,best=0,endAt=0,rot=0;
 // [start,end] of ground, gaps between them
 const plats=[[0,620]]; const cacti=[];
-[[150,380],[140,300],[170,520],[130,240],[180,330],[150,260],[190,480],[160,300],[170,520]].forEach(([gap,len],i)=>{
+[[140,380],[160,340],[230,480],[140,260],[290,360],[180,520],[130,220],[320,420],[220,300],[170,520]].forEach(([gap,len],i)=>{
   const s=plats[plats.length-1][1]+gap; plats.push([s,s+len]); if(len>=480) cacti.push(s+len*.55);
 });
 const FINISH=plats[plats.length-1][1]-200;
@@ -61,7 +61,10 @@ function walker(now){
   g.drawImage(face,-w/2,-34-hh+(s?Math.abs(s)/3:0),w,hh);
   g.restore();
 }
-function thresholds(){const k=+$('hard').value; const jump=.008+k*.006; return {walk:jump*.4,jump};}
+function thresholds(){const k=+$('hard').value; const jump=.008+k*.006; return {walk:jump*.4,jump,full:jump*2.2};}
+// the louder the voice, the higher and farther the jump (0 = weakest, 1 = strongest)
+function power(){const th=thresholds(); return Math.max(0,Math.min(1,(level-th.jump)/(th.full-th.jump)));}
+const GRAV=2200, TAKEOFF=p=>620+520*p, AIRSPEED=p=>250+230*p;
 
 async function setup(){
   if(stream) return;
@@ -116,19 +119,30 @@ function ground(px){return plats.some(([a,b])=>px>=a-22&&px<=b+22);}
 function step(dt){
   if(an){an.getFloatTimeDomainData(buf);let s=0;for(const x of buf)s+=x*x;level=Math.max(Math.sqrt(s/buf.length),level*.85);}
   const th=thresholds(), px=dist+X;
-  if(BOT){const near=plats.some(([a,b])=>b-px>0&&b-px<25)||cacti.some(k=>k-px>40&&k-px<100);level=near||(!onG&&vy<0)?th.jump+.05:th.walk+.01;}
+  if(BOT&&onG){const p=botJump(); level=p===null?th.walk+.002:th.jump+(th.full-th.jump)*p+.0001;}
+  else if(BOT) level=level*.85;
   if(state!=='play') return;
   time+=dt;
-  if(onG&&level>th.jump){vy=-900;onG=false;}
-  if(!onG||level>th.walk) dist+=SPEED*dt;
+  if(onG&&level>th.jump){jp=power();air=0;vy=-TAKEOFF(jp);onG=false;}
   if(!onG){
-    const was=y; vy+=(vy<0&&level>th.jump?1500:2400)*dt; y+=vy*dt; rot=Math.max(-.35,Math.min(.35,vy/2600));
-    if(vy>0&&was<=GY&&y>=GY&&ground(dist+X)){y=GY;vy=0;onG=true;rot=0;}
-  } else if(!ground(dist+X)) onG=false;
+    // the voice is still rising right after takeoff: keep adding strength for a moment
+    if(jp!==null&&air<.22){const p=power(); if(p>jp){vy-=TAKEOFF(p)-TAKEOFF(jp);jp=p;}}
+    air+=dt; dist+=(jp===null?SPEED:AIRSPEED(jp))*dt;
+    const was=y; vy+=GRAV*dt; y+=vy*dt; rot=Math.max(-.35,Math.min(.35,vy/2600));
+    if(vy>0&&was<=GY&&y>=GY&&ground(dist+X)){y=GY;vy=0;onG=true;rot=0;jp=null;}
+  } else { if(level>th.walk) dist+=SPEED*dt; if(!ground(dist+X)){onG=false;jp=null;vy=0;} }
   if(cacti.some(k=>Math.abs(k-(dist+X))<40&&y>GY-70)) finish('lose');
   else if(y>GY+200) finish('lose');
   else if(dist+X>=FINISH&&onG) finish('win');
 }
+// ?bot : the weakest jump that lands safely, or null to keep walking
+function lands(p){let d=dist,h=GY,v=-TAKEOFF(p);for(let i=0;i<200;i++){d+=AIRSPEED(p)/60;v+=GRAV/60;const was=h;h+=v/60;
+  if(cacti.some(k=>Math.abs(k-(d+X))<40&&h>GY-70))return false; if(v>0&&was<=GY&&h>=GY&&ground(d+X))return d+X; if(h>GY+200)return false;}return false;}
+function botJump(){const px=dist+X;
+  const edge=plats.some(([a,b])=>b+22-px>=0&&b+22-px<30), cac=cacti.some(k=>k-px>55&&k-px<110);
+  if(!edge&&!cac) return null;
+  for(let p=0;p<=1.001;p+=.05){const l=lands(p); if(l&&(!edge||plats.some(([a])=>a>px&&l>=a-22))) return p;}
+  return null;}
 function text(t,x,yy,size,col='#fff'){g.font=`900 ${size}px Heebo,Arial`;g.textAlign='center';g.direction='rtl';g.lineWidth=size/7;g.lineJoin='round';g.strokeStyle='#1b1030';g.strokeText(t,x,yy);g.fillStyle=col;g.fillText(t,x,yy);}
 function oval(x,yy,rx,ry,col){g.fillStyle=col;g.beginPath();g.ellipse(x,yy,rx,ry,0,0,7);g.fill();}
 function poly(col,...p){g.fillStyle=col;g.beginPath();g.moveTo(p[0],p[1]);for(let i=2;i<p.length;i+=2)g.lineTo(p[i],p[i+1]);g.fill();}
@@ -159,15 +173,15 @@ function draw(now){
   const fx=FINISH-dist; if(fx<W+50){g.fillStyle='#fff';g.fillRect(fx,GY-190,8,190);for(let i=0;i<4;i++)for(let j=0;j<3;j++){g.fillStyle=(i+j)%2?'#111':'#fff';g.fillRect(fx+8+i*24,GY-190+j*24,24,24);}}
   face?walker(now):goat(now);
   // voice meter
-  const th=thresholds(), top=250,h=420, lv=Math.min(1,level/(th.jump*1.4));
+  const th=thresholds(), top=250,h=420, lv=Math.min(1,level/(th.full*1.05));
   g.fillStyle='rgba(0,0,0,.45)';g.beginPath();g.roundRect(30,top,46,h,23);g.fill();
   g.fillStyle=level>th.jump?'#ff4d4d':level>th.walk?'#ffd84d':'#7ee081';g.beginPath();g.roundRect(36,top+h-6-(h-12)*lv,34,(h-12)*lv,14);g.fill();
-  g.fillStyle='#fff';g.fillRect(24,top+h-(h/1.4),58,5);text('צעקה',53,top-16,28);
+  g.fillStyle='#fff';g.fillRect(24,top+h-6-(h-12)*th.jump/(th.full*1.05),58,5);text('קפיצה',53,top-16,28);
   const pct=Math.max(0,Math.min(100,Math.round(dist/(FINISH-X)*100)));
-  if(state==='idle'){text('עז צעקנית',W/2,240,104,'#ffd84d');text('דברו חזק: הדמות הולכת',W/2,330,46);text('תצעקו: הדמות קופצת',W/2,394,46);}
+  if(state==='idle'){text('עז צעקנית',W/2,240,104,'#ffd84d');text('מדברים רגיל: הולכים',W/2,330,46);text('מרימים את הקול: קופצים',W/2,394,46);text('צועקים חזק: גבוה ורחוק',W/2,458,46);}
   else {text(pct+'%',W/2,120,80);text('שיא: '+best+'%',W/2,175,34);}
   if(state==='count'){const n=3-Math.floor((now-t0)/1000);text(n>0?n:'תצעקו!',W/2,500,180,'#ffd84d');}
-  if(state==='play'&&time<3.5)text('דברו והיא הולכת. צעקו והיא קופצת',W/2,260,42,'#ffd84d');
+  if(state==='play'&&time<3.5)text('חזק יותר = קפיצה ארוכה יותר',W/2,260,42,'#ffd84d');
   if(state==='lose'){text('נפילה!',W/2,450,150,'#ff6b6b');text('הגעתם ל '+pct+'%',W/2,560,60);}
   if(state==='win'){text('ניצחון!',W/2,450,150,'#ffd84d');text(time.toFixed(1)+' שניות',W/2,560,60);}
 }
@@ -180,5 +194,7 @@ function loop(now){
 requestAnimationFrame(loop);
 takes('load');
 // ?sim : check the whole course is winnable
-if(location.search.includes('sim')){const hi=[];state='play';for(let i=0;i<6000&&state==='play';i++)step(1/60);document.title='SIM '+state+' '+Math.round(dist/(FINISH-X)*100)+'% '+time.toFixed(1)+'s';}
+if(location.search.includes('sim')){state='play';for(let i=0;i<9000&&state==='play';i++)step(1/60);
+  const arc=p=>{const v=TAKEOFF(p);return Math.round(v*v/2/GRAV)+'h/'+Math.round(2*v/GRAV*AIRSPEED(p))+'d';};
+  document.title='SIM '+state+' '+Math.round(dist/(FINISH-X)*100)+'% '+time.toFixed(1)+'s weak='+arc(0)+' mid='+arc(.5)+' strong='+arc(1);}
 </script></body></html>
