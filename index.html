@@ -30,7 +30,7 @@ const plats=[[0,620]]; const cacti=[];
 });
 const FINISH=plats[plats.length-1][1]-200;
 
-function thresholds(){const k=+$('hard').value; const jump=.012+k*.008; return {walk:jump*.4,jump};}
+function thresholds(){const k=+$('hard').value; const jump=.008+k*.006; return {walk:jump*.4,jump};}
 
 async function setup(){
   if(stream) return;
