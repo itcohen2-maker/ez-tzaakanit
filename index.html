@@ -52,7 +52,7 @@ $('pick').onchange=e=>{const f=e.target.files[0]; if(!f) return; const im=new Im
   im.src=URL.createObjectURL(f); e.target.value='';};
 $('unchar').onclick=()=>{try{localStorage.removeItem('ezChar');}catch(e){} setChar(BUILTIN);$('unchar').style.display='none';};
 function walker(now){
-  const h=190,w=Math.min(170,h*face.width/face.height),hh=w*face.height/face.width;
+  const h=250,w=Math.min(220,h*face.width/face.height),hh=w*face.height/face.width;
   const s=onG&&level>thresholds().walk&&state==='play'?Math.sin(now/60)*10:0;
   g.save();g.translate(X,y);g.rotate(rot);
   [[-26,s],[26,-s]].forEach(([lx,d])=>{g.strokeStyle='#b07a5c';g.lineWidth=13;g.lineCap='round';
