@@ -9,14 +9,17 @@ canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
 #ui{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px;color:#fff;padding:0 16px}
 button{font-size:24px;font-weight:700;border:0;border-radius:40px;padding:14px 40px;background:#ffd84d;color:#222}
 #save{background:#fff;display:none}
+#clear{display:none;font-size:15px;padding:6px 18px;background:rgba(0,0,0,.55);color:#fff}
 label{font-size:15px;background:rgba(0,0,0,.55);padding:6px 14px;border-radius:20px;display:flex;gap:8px;align-items:center}
 </style></head><body>
 <canvas id="c" width="720" height="1280"></canvas>
 <video id="v" playsinline muted style="display:none"></video>
 <div id="ui">
 <label id="sl">כמה חזק צריך לצעוק <input id="hard" type="range" min="1" max="10" value="4" dir="ltr"></label>
+<label id="rl"><input id="recOn" type="checkbox" checked> להקליט את התור</label>
 <button id="go">התחל</button>
-<button id="save">שמור סרטון</button>
+<button id="save">שמור את הסרטונים</button>
+<button id="clear">מחק סרטונים</button>
 </div>
 <script>
 const $=id=>document.getElementById(id), c=$('c'), g=c.getContext('2d'), video=$('v');
@@ -48,23 +51,38 @@ function startRec(){
   const type=['video/mp4','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
   rec=new MediaRecorder(mix,{mimeType:type,videoBitsPerSecond:6e6});
   rec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
-  rec.onstop=()=>{blob=new Blob(chunks,{type:type.split(';')[0]});$('save').style.display='block';};
+  rec.onstop=()=>{blob=new Blob(chunks,{type:type.split(';')[0]});takes('add',blob);};
   rec.start();
 }
 $('go').onclick=async()=>{
   try{ if(!BOT) await setup(); }catch(e){alert('צריך לאשר מצלמה ומיקרופון');return;}
   dist=0;y=GY;vy=0;onG=true;rot=0;time=0;state='count';t0=performance.now();
-  $('go').style.display=$('save').style.display=$('sl').style.display='none';
-  if(!BOT) startRec();
+  for(const i of ['go','save','clear','sl','rl']) $(i).style.display='none';
+  rec=null; if(!BOT&&$('recOn').checked) startRec();
 };
+// all takes stay on this phone (IndexedDB) until deleted
+let clips=[];
+const DB=new Promise(res=>{const q=indexedDB.open('ez',1);q.onupgradeneeded=()=>q.result.createObjectStore('t',{autoIncrement:true});q.onsuccess=()=>res(q.result);q.onerror=()=>res(null);});
+async function takes(op,v){
+  const db=await DB;
+  if(op==='add') clips.push(v); if(op==='clear') clips=[];
+  if(db){const st=db.transaction('t','readwrite').objectStore('t');
+    if(op==='add') st.add(v); if(op==='clear') st.clear();
+    if(op==='load') await new Promise(r=>{const q=st.getAll();q.onsuccess=()=>{clips=q.result;r();};q.onerror=r;});}
+  showSave();
+}
+function showSave(){ if(state==='play'||state==='count') return;
+  $('save').style.display=$('clear').style.display=clips.length?'block':'none';
+  $('save').textContent='שמור את הסרטונים ('+clips.length+')'; }
 $('save').onclick=async()=>{
-  const f=new File([blob],'ez-tzaakanit.'+(blob.type.includes('mp4')?'mp4':'webm'),{type:blob.type});
-  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}return;}
-  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+  const fs=clips.map((b,i)=>new File([b],'ez-'+(i+1)+'.'+(b.type.includes('mp4')?'mp4':'webm'),{type:b.type}));
+  if(navigator.canShare&&navigator.canShare({files:fs})){try{await navigator.share({files:fs});}catch(e){}return;}
+  for(const f of fs){const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();}
 };
+$('clear').onclick=()=>{ if(confirm('למחוק את כל הסרטונים מהדף?')) takes('clear'); };
 function finish(s){
   state=s;best=Math.max(best,Math.min(100,Math.round(dist/(FINISH-X)*100)));endAt=performance.now();
-  setTimeout(()=>{ if(rec&&rec.state!=='inactive') rec.stop(); $('go').textContent='הבא בתור';$('go').style.display=$('sl').style.display=''; },2600);
+  setTimeout(()=>{ if(rec&&rec.state!=='inactive') rec.stop(); $('go').textContent='הבא בתור';for(const i of ['go','sl','rl']) $(i).style.display='';showSave(); },2600);
 }
 function ground(px){return plats.some(([a,b])=>px>=a-22&&px<=b+22);}
 function step(dt){
@@ -132,6 +150,7 @@ function loop(now){
   step(dt);draw(now);requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+takes('load');
 // ?sim : check the whole course is winnable
 if(location.search.includes('sim')){const hi=[];state='play';for(let i=0;i<6000&&state==='play';i++)step(1/60);document.title='SIM '+state+' '+Math.round(dist/(FINISH-X)*100)+'% '+time.toFixed(1)+'s';}
 </script></body></html>
