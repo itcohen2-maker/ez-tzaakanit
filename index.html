@@ -14,7 +14,7 @@ label{font-size:15px;background:rgba(0,0,0,.55);padding:6px 14px;border-radius:2
 <canvas id="c" width="720" height="1280"></canvas>
 <video id="v" playsinline muted style="display:none"></video>
 <div id="ui">
-<label id="sl">כמה חזק צריך לצעוק <input id="hard" type="range" min="1" max="10" value="6" dir="ltr"></label>
+<label id="sl">כמה חזק צריך לצעוק <input id="hard" type="range" min="1" max="10" value="4" dir="ltr"></label>
 <button id="go">התחל</button>
 <button id="save">שמור סרטון</button>
 </div>
@@ -30,7 +30,7 @@ const plats=[[0,620]]; const cacti=[];
 });
 const FINISH=plats[plats.length-1][1]-200;
 
-function thresholds(){const k=+$('hard').value; const jump=.04+k*.018; return {walk:jump*.3,jump};}
+function thresholds(){const k=+$('hard').value; const jump=.012+k*.008; return {walk:jump*.4,jump};}
 
 async function setup(){
   if(stream) return;
