@@ -9,6 +9,7 @@ canvas{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%}
 #ui{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px;color:#fff;padding:0 16px}
 button{font-size:24px;font-weight:700;border:0;border-radius:40px;padding:14px 40px;background:#ffd84d;color:#222}
 #save{background:#fff;display:none}
+#unchar{display:none;font-size:15px;padding:6px 18px;background:rgba(0,0,0,.55);color:#fff}
 #clear{display:none;font-size:15px;padding:6px 18px;background:rgba(0,0,0,.55);color:#fff}
 label{font-size:15px;background:rgba(0,0,0,.55);padding:6px 14px;border-radius:20px;display:flex;gap:8px;align-items:center}
 </style></head><body>
@@ -17,6 +18,8 @@ label{font-size:15px;background:rgba(0,0,0,.55);padding:6px 14px;border-radius:2
 <div id="ui">
 <label id="sl">כמה חזק צריך לצעוק <input id="hard" type="range" min="1" max="10" value="4" dir="ltr"></label>
 <label id="rl"><input id="recOn" type="checkbox" checked> להקליט את התור</label>
+<label id="chl" style="cursor:pointer">🖼️ להכניס דמות משלכם<input id="pick" type="file" accept="image/*" style="display:none"></label>
+<button id="unchar">חזרה לדמות הרגילה</button>
 <button id="go">התחל</button>
 <button id="save">שמור את הסרטונים</button>
 <button id="clear">מחק סרטונים</button>
@@ -33,6 +36,31 @@ const plats=[[0,620]]; const cacti=[];
 });
 const FINISH=plats[plats.length-1][1]-200;
 
+const BUILTIN='';
+// the player's own character stays in this browser only, nothing is uploaded
+let face=null;
+function setChar(src){ if(!src){face=null;return;} const im=new Image(); im.onload=()=>face=im; im.src=src; }
+function ownChar(){ try{return localStorage.getItem('ezChar');}catch(e){return null;} }
+setChar(ownChar()||BUILTIN); if(ownChar()) $('unchar').style.display='block';
+$('pick').onchange=e=>{const f=e.target.files[0]; if(!f) return; const im=new Image();
+  im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),t=document.createElement('canvas');
+    t.width=im.width*k;t.height=im.height*k;const x=t.getContext('2d');x.drawImage(im,0,0,t.width,t.height);
+    if(x.getImageData(1,1,1,1).data[3]>250){ // a plain photo: cut it to an oval
+      x.globalCompositeOperation='destination-in';x.beginPath();x.ellipse(t.width/2,t.height/2,t.width/2,t.height/2,0,0,7);x.fill();}
+    const d=t.toDataURL('image/png');try{localStorage.setItem('ezChar',d);}catch(e){}
+    setChar(d);$('unchar').style.display='block';URL.revokeObjectURL(im.src);};
+  im.src=URL.createObjectURL(f); e.target.value='';};
+$('unchar').onclick=()=>{try{localStorage.removeItem('ezChar');}catch(e){} setChar(BUILTIN);$('unchar').style.display='none';};
+function walker(now){
+  const h=190,w=Math.min(170,h*face.width/face.height),hh=w*face.height/face.width;
+  const s=onG&&level>thresholds().walk&&state==='play'?Math.sin(now/60)*10:0;
+  g.save();g.translate(X,y);g.rotate(rot);
+  [[-26,s],[26,-s]].forEach(([lx,d])=>{g.strokeStyle='#b07a5c';g.lineWidth=13;g.lineCap='round';
+    g.beginPath();g.moveTo(lx,-44);g.lineTo(lx+d,-12);g.stroke();
+    g.fillStyle='#20161a';g.beginPath();g.roundRect(lx+d-14,-18,40,18,9);g.fill();});
+  g.drawImage(face,-w/2,-34-hh+(s?Math.abs(s)/3:0),w,hh);
+  g.restore();
+}
 function thresholds(){const k=+$('hard').value; const jump=.008+k*.006; return {walk:jump*.4,jump};}
 
 async function setup(){
@@ -57,7 +85,7 @@ function startRec(){
 $('go').onclick=async()=>{
   try{ if(!BOT) await setup(); }catch(e){alert('צריך לאשר מצלמה ומיקרופון');return;}
   dist=0;y=GY;vy=0;onG=true;rot=0;time=0;state='count';t0=performance.now();
-  for(const i of ['go','save','clear','sl','rl']) $(i).style.display='none';
+  for(const i of ['go','save','clear','sl','rl','chl','unchar']) $(i).style.display='none';
   rec=null; if(!BOT&&$('recOn').checked) startRec();
 };
 // all takes stay on this phone (IndexedDB) until deleted
@@ -82,7 +110,7 @@ $('save').onclick=async()=>{
 $('clear').onclick=()=>{ if(confirm('למחוק את כל הסרטונים מהדף?')) takes('clear'); };
 function finish(s){
   state=s;best=Math.max(best,Math.min(100,Math.round(dist/(FINISH-X)*100)));endAt=performance.now();
-  setTimeout(()=>{ if(rec&&rec.state!=='inactive') rec.stop(); $('go').textContent='הבא בתור';for(const i of ['go','sl','rl']) $(i).style.display='';showSave(); },2600);
+  setTimeout(()=>{ if(rec&&rec.state!=='inactive') rec.stop(); $('go').textContent='הבא בתור';for(const i of ['go','sl','rl','chl']) $(i).style.display='';$('unchar').style.display=ownChar()?'block':'none';showSave(); },2600);
 }
 function ground(px){return plats.some(([a,b])=>px>=a-22&&px<=b+22);}
 function step(dt){
@@ -129,18 +157,18 @@ function draw(now){
     g.fillStyle='#5b3f8c';g.fillRect(x+14,GY+20,b-a-28,260);g.fillStyle='#8f6fd0';g.beginPath();g.roundRect(x,GY,b-a,40,16);g.fill();}
   for(const k of cacti){const x=k-dist;g.fillStyle='#2f9e57';g.beginPath();g.roundRect(x-14,GY-72,28,72,14);g.roundRect(x-34,GY-56,18,34,9);g.roundRect(x+16,GY-48,18,30,9);g.fill();}
   const fx=FINISH-dist; if(fx<W+50){g.fillStyle='#fff';g.fillRect(fx,GY-190,8,190);for(let i=0;i<4;i++)for(let j=0;j<3;j++){g.fillStyle=(i+j)%2?'#111':'#fff';g.fillRect(fx+8+i*24,GY-190+j*24,24,24);}}
-  goat(now);
+  face?walker(now):goat(now);
   // voice meter
   const th=thresholds(), top=250,h=420, lv=Math.min(1,level/(th.jump*1.4));
   g.fillStyle='rgba(0,0,0,.45)';g.beginPath();g.roundRect(30,top,46,h,23);g.fill();
   g.fillStyle=level>th.jump?'#ff4d4d':level>th.walk?'#ffd84d':'#7ee081';g.beginPath();g.roundRect(36,top+h-6-(h-12)*lv,34,(h-12)*lv,14);g.fill();
   g.fillStyle='#fff';g.fillRect(24,top+h-(h/1.4),58,5);text('צעקה',53,top-16,28);
   const pct=Math.max(0,Math.min(100,Math.round(dist/(FINISH-X)*100)));
-  if(state==='idle'){text('עז צעקנית',W/2,240,104,'#ffd84d');text('דברו חזק: העז הולכת',W/2,330,46);text('תצעקו: העז קופצת',W/2,394,46);}
+  if(state==='idle'){text('עז צעקנית',W/2,240,104,'#ffd84d');text('דברו חזק: הדמות הולכת',W/2,330,46);text('תצעקו: הדמות קופצת',W/2,394,46);}
   else {text(pct+'%',W/2,120,80);text('שיא: '+best+'%',W/2,175,34);}
   if(state==='count'){const n=3-Math.floor((now-t0)/1000);text(n>0?n:'תצעקו!',W/2,500,180,'#ffd84d');}
-  if(state==='play'&&time<3.5)text('דברו = הולכת. צעקו = קופצת',W/2,260,42,'#ffd84d');
-  if(state==='lose'){text('נפלה!',W/2,450,150,'#ff6b6b');text('הגעתם ל '+pct+'%',W/2,560,60);}
+  if(state==='play'&&time<3.5)text('דברו והיא הולכת. צעקו והיא קופצת',W/2,260,42,'#ffd84d');
+  if(state==='lose'){text('נפילה!',W/2,450,150,'#ff6b6b');text('הגעתם ל '+pct+'%',W/2,560,60);}
   if(state==='win'){text('ניצחון!',W/2,450,150,'#ffd84d');text(time.toFixed(1)+' שניות',W/2,560,60);}
 }
 let last=performance.now();
